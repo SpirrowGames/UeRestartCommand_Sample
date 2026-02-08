@@ -1,0 +1,80 @@
+# https://taskfile.dev
+
+version: '3'
+
+run: once
+
+vars:
+  # Unreal Engine command paths
+  UE_BUILD_BAT: "{{.UE_ENGINE_PATH}}\\Engine\\Build\\BatchFiles\\Build.bat"
+  UE_EDITOR_EXE: "{{.UE_ENGINE_PATH}}\\Engine\\Binaries\\Win64\\UnrealEditor.exe"
+  UE_EDITOR_CMD: "{{.UE_ENGINE_PATH}}\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe"
+
+  # Biuld configuration
+  BUILD_TARGET: "{{.PROJECT_NAME}}Editor"
+  BUILD_PLATFORM: Win64
+  BUILD_CONFIG: Development
+
+tasks:
+  # ========================================
+  # Build Tasks
+  # ========================================
+
+  build:
+    desc: Build the Unreal Project
+    cmds:
+      - |
+        pwsh -Command "& '{{.UE_BUILD_BAT}}' {{.BUILD_TARGET}} {{.BUILD_PLATFORM}} {{.BUILD_CONFIG}} '{{.PROJECT_PATH}}' -WaitMutex"
+
+  # ========================================
+  # Editor Lifecycle Tasks
+  # ========================================
+
+  ue:restart:
+    desc: Save and restart Unreal Editor
+    cmds:
+      - |
+        uvx --from git+https://github.com/self-taught-code-tokushima/ue-python-cli ue-python exec "restart_editor()"
+
+  ue:save-and-exit:
+    desc: Save and exit Unreal Editor
+    cmds:
+      - |
+        uvx --from git+https://github.com/self-taught-code-tokushima/ue-python-cli ue-python exec "save_and_exit_editor()"
+
+  ue:launch:
+    desc: Launch Unreal Editor
+    cmds:
+      - |
+        pwsh -Command "Start-Process '{{.UE_EDITOR_EXE}}' -ArgumentList '{{.PROJECT_PATH}}'"
+
+  ue:wait-for-editor:
+    desc: Wait for Unreal Editor to become available
+    cmds:
+      - pwsh -File scripts/wait-for-editor.ps1
+
+  ue:rebuild-and-restart:
+    desc: Save, exit, build, and restart Unreal Editor (waits for startup)
+    cmds:
+      - task: ue:save-and-exit
+      - pwsh -Command "Start-Sleep -Seconds 5"
+      - task: build
+      - task: ue:launch
+      - task: ue:wait-for-editor
+
+  # ========================================
+  # Hot Reload Tasks
+  # ========================================
+
+  ue:hot-reload:
+    desc: Hot reload code using Live Coding
+    cmds:
+      - |
+        uvx --from git+https://github.com/self-taught-code-tokushima/ue-python-cli ue-python exec "compile_live_coding()"
+
+  ue:hot-reload-and-wait:
+    desc: Hot reload and wait for compilation to complete
+    cmds:
+      - task: ue:hot-reload
+      - pwsh -Command "Write-Host 'Waiting for Live Coding compilation to complete...'; Start-Sleep -Seconds 10"
+      - pwsh -Command "Write-Host 'Hot reload completed, ready for next operation'"
