@@ -1,0 +1,3 @@
+[submodule "Plugins/UeRestartCommand"]
+	path = Plugins/UeRestartCommand
+	url = https://github.com/SpirrowGames/UeRestartCommand.git
