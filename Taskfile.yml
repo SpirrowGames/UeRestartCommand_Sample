@@ -5,21 +5,30 @@ version: '3'
 run: once
 
 includes:
+  # BuildTasks.yml task names already carry the "ue:" prefix (e.g.
+  # "ue:build"), so flatten: true drops this includes namespace to avoid
+  # stacking into "restart:ue:build". Requires go-task v3.33+.
   restart:
     taskfile: ./BuildTasks.yml
     flatten: true
 
 vars:
-  # Unreal Engine paths
-  UE_ENGINE_PATH: D:\UE\UE_5.7
-
   # Project configuration
   PROJECT_NAME: URC_Sample
   PROJECT_ROOT_PATH: "{{.ROOT_DIR}}"
   PROJECT_PATH: "{{.ROOT_DIR}}\\{{.PROJECT_NAME}}.uproject"
+
+  # The orchestrator, shipped with the plugin.
+  UE_DEV: "{{.ROOT_DIR}}\\Plugins\\UeRestartCommand\\Scripts\\ue-dev.cmd"
+
+  # No UE_ENGINE_PATH here on purpose: ue-dev resolves the engine from the
+  # .uproject's EngineAssociation, so the build can never silently target a
+  # different engine than the one the project is associated with. Set the
+  # UE_ENGINE_DIR environment variable if you need to override it.
 
 tasks:
   default:
     desc: Show available tasks
     cmds:
       - task --list
+
