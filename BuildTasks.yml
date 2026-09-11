@@ -1,40 +1,40 @@
 # https://taskfile.dev
+#
+# Thin entry points. All orchestration logic lives in the plugin's
+# Scripts/ue-dev.ps1 so that it is versioned alongside the Python API it calls
+# and can be reused from any project.
+#
+# ue-dev resolves the engine from the .uproject's EngineAssociation, so there is
+# deliberately no engine path configured here.
+#
+# Task names carry the "ue:" prefix here (not just via the include namespace),
+# and Taskfile.yml includes this file with flatten: true to drop its own
+# namespace -- otherwise the two would stack into e.g. "restart:ue:build".
+# Requires go-task v3.33+.
 
 version: '3'
 
 run: once
-
-vars:
-  # Unreal Engine command paths
-  UE_BUILD_BAT: "{{.UE_ENGINE_PATH}}\\Engine\\Build\\BatchFiles\\Build.bat"
-  UE_EDITOR_EXE: "{{.UE_ENGINE_PATH}}\\Engine\\Binaries\\Win64\\UnrealEditor.exe"
-  UE_EDITOR_CMD: "{{.UE_ENGINE_PATH}}\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe"
-
-  # Biuld configuration
-  BUILD_TARGET: "{{.PROJECT_NAME}}Editor"
-  BUILD_PLATFORM: Win64
-  BUILD_CONFIG: Development
 
 tasks:
   # ========================================
   # Build Tasks
   # ========================================
 
-  build:
-    desc: Build the Unreal Project
+  ue:build:
+    desc: Build the project (closes a running Editor first; does not relaunch)
     cmds:
-      - |
-        pwsh -Command "& '{{.UE_BUILD_BAT}}' {{.BUILD_TARGET}} {{.BUILD_PLATFORM}} {{.BUILD_CONFIG}} '{{.PROJECT_PATH}}' -WaitMutex"
+      - '"{{.UE_DEV}}" rebuild -Project "{{.PROJECT_PATH}}" -NoLaunch'
 
   # ========================================
   # Editor Lifecycle Tasks
   # ========================================
 
   ue:restart:
-    desc: Save and restart Unreal Editor
+    desc: Save and restart Unreal Editor (in-process; no rebuild)
     cmds:
       - |
-        uvx --from git+https://github.com/self-taught-code-tokushima/ue-python-cli ue-python exec "restart_editor()"
+        uvx --from git+https://github.com/self-taught-code-tokushima/ue-python-cli ue-python exec "save_and_restart_editor()"
 
   ue:save-and-exit:
     desc: Save and exit Unreal Editor
@@ -45,22 +45,31 @@ tasks:
   ue:launch:
     desc: Launch Unreal Editor
     cmds:
-      - |
-        pwsh -Command "Start-Process '{{.UE_EDITOR_EXE}}' -ArgumentList '{{.PROJECT_PATH}}'"
+      - '"{{.UE_DEV}}" launch -Project "{{.PROJECT_PATH}}"'
 
   ue:wait-for-editor:
     desc: Wait for Unreal Editor to become available
     cmds:
-      - pwsh -File scripts/wait-for-editor.ps1
+      - '"{{.UE_DEV}}" wait-ready -Project "{{.PROJECT_PATH}}"'
 
   ue:rebuild-and-restart:
-    desc: Save, exit, build, and restart Unreal Editor (waits for startup)
+    desc: Save, exit, build, relaunch and wait for startup (the main loop)
     cmds:
-      - task: ue:save-and-exit
-      - pwsh -Command "Start-Sleep -Seconds 5"
-      - task: build
-      - task: ue:launch
-      - task: ue:wait-for-editor
+      # One process for the whole sequence. It waits for the editor process to
+      # actually exit rather than sleeping and hoping, records staged progress
+      # to Saved/UeRestartCommand/build-status.json, and reports a non-zero
+      # exit code when the build fails.
+      - '"{{.UE_DEV}}" rebuild -Project "{{.PROJECT_PATH}}" -WaitReady'
+
+  ue:status:
+    desc: Show the result of the last rebuild
+    cmds:
+      - '"{{.UE_DEV}}" status -Project "{{.PROJECT_PATH}}"'
+
+  ue:resolve-engine:
+    desc: Show which engine this project resolves to, and how
+    cmds:
+      - '"{{.UE_DEV}}" resolve-engine -Project "{{.PROJECT_PATH}}"'
 
   # ========================================
   # Hot Reload Tasks
@@ -73,8 +82,12 @@ tasks:
         uvx --from git+https://github.com/self-taught-code-tokushima/ue-python-cli ue-python exec "compile_live_coding()"
 
   ue:hot-reload-and-wait:
-    desc: Hot reload and wait for compilation to complete
+    # compile_live_coding() reports only that a compile STARTED, so there is
+    # nothing to wait on here beyond a fixed delay. For a result you can act on,
+    # use the engine's own LiveCodingToolset over MCP: it runs the compile
+    # synchronously and returns the ELiveCodingCompileResult, including
+    # Cancelled, which means the change set needs a full rebuild.
+    desc: Hot reload, then pause (see note - no real completion signal available)
     cmds:
       - task: ue:hot-reload
-      - pwsh -Command "Write-Host 'Waiting for Live Coding compilation to complete...'; Start-Sleep -Seconds 10"
-      - pwsh -Command "Write-Host 'Hot reload completed, ready for next operation'"
+      - pwsh -NoProfile -Command "Write-Host 'Waiting for Live Coding compilation...'; Start-Sleep -Seconds 10"
